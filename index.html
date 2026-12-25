@@ -125,6 +125,20 @@ button{font:inherit;cursor:pointer;min-height:44px}
 .opt.md{font-size:clamp(17px,4.4vw,21px)}
 .opts.stack .opt{min-height:64px;justify-content:flex-start;text-align:left;padding:16px 18px}
 .opt.sel{background:var(--sel);box-shadow:inset 0 0 0 2.5px var(--ink)}
+/* toque na opção: certa destaca e vira a página; errada marca e fica */
+.opt.correct{background:#e3f2e8;border-color:var(--ok);color:#14532f;
+  box-shadow:inset 0 0 0 2.5px var(--ok)}
+.opt.wrong{background:#fbe9e7;border-color:var(--err);color:#7c2721;
+  box-shadow:inset 0 0 0 2.5px var(--err);opacity:.72}
+.opt.wrong .optcap{color:inherit}
+@keyframes optshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}
+  55%{transform:translateX(7px)}80%{transform:translateX(-4px)}}
+.opt.shake{animation:optshake .35s ease}
+.feedback{min-height:52px;margin-top:14px;display:flex;align-items:center;justify-content:center;
+  text-align:center;font-size:clamp(20px,5vw,26px);font-weight:800;line-height:1.25;
+  border-radius:6px;padding:10px 14px}
+.feedback.ok{background:#e3f2e8;color:var(--ok)}
+.feedback.err{background:#fbe9e7;color:var(--err)}
 .opt.word{text-transform:uppercase;letter-spacing:.1em;word-break:normal}
 .opts.stack .opt.word{justify-content:center;text-align:center}
 .opt.img{flex-direction:column;gap:6px}
@@ -273,7 +287,7 @@ table.res td.n,table.res th.n{text-align:center;font-weight:750;width:64px}
   bottom:calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   background:var(--ink);color:#fff;padding:13px 20px;border-radius:999px;font-weight:700;z-index:40;box-shadow:var(--shadow)}
 .hidden{display:none!important}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -288,7 +302,13 @@ var SYL=["NUV","KET","LOM","RIF","ZUB","TAM","FEN","GOL","VIR","SOT","BUK","NEL"
 var app=document.getElementById("app");
 var state={view:"index",prog:null,set:0,query:"",filter:"todos",
            pages:[],idx:0,records:[],selected:null,built:[],
-           expanded:false,direct:false};
+           expanded:false,direct:false,
+           pageRecord:null,advancing:false,feedbackTimer:null};
+/* cancela a virada automática pendente (acerto tocado) ao sair da página */
+function cancelFeedback(){
+  if(state.feedbackTimer){clearTimeout(state.feedbackTimer);state.feedbackTimer=null;}
+  state.advancing=false;
+}
 
 function cap(t){return t.charAt(0).toUpperCase()+t.slice(1);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
@@ -1429,7 +1449,7 @@ function bindStage(prog,withAplic){
   if(ps)ps.onclick=function(){exitExpanded();openProgram(prog);};
 }
 function renderIndex(){
-  exitExpanded();
+  cancelFeedback();exitExpanded();
   state.view="index";
   var q=state.query.trim().toLowerCase();
   var list=DATA.filter(function(p){
@@ -1451,8 +1471,8 @@ function renderIndex(){
       'aplicador fica no ícone, para abrir só quando precisar.</p></div>'+
     '<div class="how">'+
       '<div><h3>1 · Ensino</h3><p>As relações do programa, uma de cada vez, com você apontando ou fazendo junto.</p></div>'+
-      '<div><h3>2 · Teste</h3><p>A última relação ensinada, sem dica e sem correção na hora.</p></div>'+
-      '<div><h3>3 · Derivado</h3><p>A relação que não foi ensinada, sem ensinar antes. Você registra acerto, erro ou ajuda.</p></div>'+
+      '<div><h3>2 · Teste</h3><p>A última relação ensinada, sem dica. Nas opções, tocar na certa vira a página; na errada, aparece “Tenta de novo”.</p></div>'+
+      '<div><h3>3 · Derivado</h3><p>A relação que não foi ensinada, sem ensinar antes. Vale a primeira resposta; no ícone Aplicador dá para mudar o registro, por exemplo para “com ajuda”.</p></div>'+
     '</div>'+
     '<input class="search" id="q" type="search" placeholder="Buscar programa (ex.: 13K, arbitrário, oposto)" '+
       'value="'+esc(state.query)+'" aria-label="Buscar programa">'+
@@ -1479,7 +1499,7 @@ function renderIndex(){
 }
 
 function openProgram(prog){
-  exitExpanded();
+  cancelFeedback();exitExpanded();
   state.view="program";state.prog=prog;
   var sets=[0,1,2,3,4].map(function(s){
     var labels=prog.code==="4B" ? [tangSetSummary(s)]
@@ -1514,8 +1534,8 @@ function openProgram(prog){
 }
 
 /* baixa esta página inteira como um arquivo HTML único (sem depender de
-   internet nem de outros arquivos); a cópia abre no índice do caderno e
-   aceita os mesmos links ?treino=13K&conjunto=2 */
+   internet nem de outros arquivos); a cópia abre direto no conjunto 1
+   do 1A (índice em #menu) e aceita os mesmos links ?treino=13K&conjunto=2 */
 function downloadHTML(){
   var clone=document.documentElement.cloneNode(true);
   var a=clone.querySelector("#app");if(a)a.innerHTML="";
@@ -1551,7 +1571,7 @@ function copyCadastro(prog){
 }
 
 function openCover(prog,set){
-  exitExpanded();
+  cancelFeedback();exitExpanded();
   state.view="cover";state.prog=prog;state.set=set;
   var labels=setItems(prog,set).map(function(it,i){return stimLabel(prog,it,set*5+i);});
   app.innerHTML=
@@ -1561,7 +1581,9 @@ function openCover(prog,set){
     'A ordem dos estímulos e a posição da resposta certa são sorteadas a cada abertura do conjunto, '+
     'para o aprendiz não responder pelo local. '+
     'Na tela do estímulo, toque em <b>Ampliar</b> para pegar a tela toda só com o estímulo; '+
-    'as instruções e o registro ficam no ícone <b>Aplicador</b>, para abrir só quando precisar.</p>'+
+    'as instruções e o registro ficam no ícone <b>Aplicador</b>, para abrir só quando precisar. '+
+    'Nas páginas de apontar, tocar na resposta certa vira a página sozinho; tocar na errada '+
+    'mostra “Tenta de novo” e fica na mesma página.</p>'+
     '<ol class="stimlist">'+labels.map(function(l){return "<li>"+esc(l)+"</li>";}).join("")+"</ol>"+
     exampleOf(prog)+
     '<p class="mat"><b>Material:</b> '+esc(materialOf(prog))+
@@ -1572,7 +1594,7 @@ function openCover(prog,set){
   window.scrollTo(0,0);
 }
 function startSet(prog,set){
-  exitExpanded();
+  cancelFeedback();exitExpanded();
   state.prog=prog;state.set=set;
   state.pages=buildPages(prog,set);state.idx=0;state.records=[];state.selected=null;
   renderPage();
@@ -1941,7 +1963,8 @@ function attachTangram(p){
 }
 
 function renderPage(){
-  state.view="page";state.selected=null;state.built=[];
+  cancelFeedback();
+  state.view="page";state.selected=null;state.built=[];state.pageRecord=null;
   var prog=state.prog,p=state.pages[state.idx];
   var body="";
   if(p.kind==="choice"){
@@ -1950,7 +1973,8 @@ function renderPage(){
       var inner=o.img?'<span class="optimg" aria-hidden="true">'+esc(o.img)+'</span><span class="optcap">'+esc(o.text)+"</span>"
                      :esc(o.text);
       return '<button class="opt '+(p.optWord?"md":sizeClass(o.text))+(o.img?" img":"")+(p.optWord?" word":"")+
-        '" data-i="'+i+'" aria-label="Opção '+(i+1)+": "+esc(o.text)+'">'+inner+"</button>";}).join("")+"</div>";
+        '" data-i="'+i+'" aria-label="Opção '+(i+1)+": "+esc(o.text)+'">'+inner+"</button>";}).join("")+"</div>"+
+      '<div class="feedback" id="feedback" role="status" aria-live="polite"></div>';
   }else if(p.kind==="pair"){
     body='<div class="eq">=</div><div class="pairbox">'+modelHTML(p.pair)+"</div>"+
       '<p class="pairnote">Aplicador: aponte para o modelo, depois para este pareamento, e diga a frase do ícone Aplicador.</p>';
@@ -1974,6 +1998,12 @@ function renderPage(){
       '<button class="clearbtn" id="clear">Desmanchar</button>';
   }
   var expected=(p.phase!=="ensino"&&p.expected)?"Esperado: "+p.expected:"";
+  if(p.kind==="choice"){
+    expected+=(expected?" · ":"")+(p.phase==="ensino"
+      ?"Toque na opção certa para virar a página; na errada aparece “Tenta de novo”."
+      :"Toque na opção: certa vira a página, errada mostra “Tenta de novo”. "+
+       "Vale a 1ª resposta no registro; para mudar (ex.: com ajuda), registre aqui.");
+  }
   var reg = p.phase==="ensino"
     ? '<div class="regbtns"><button class="next" id="next">Virar página →</button>'+
       (state.idx>0?'<button class="prev" id="prev">← página anterior</button>':"")+"</div>"
@@ -2015,10 +2045,37 @@ function renderPage(){
   if(p.kind==="choice"){
     app.querySelectorAll(".opt").forEach(function(b){
       b.onclick=function(){
-        app.querySelectorAll(".opt").forEach(function(x){x.classList.remove("sel");});
-        b.classList.add("sel");
-        state.selected=p.options[parseInt(b.dataset.i,10)];
-        $("reghint").textContent="Apontou: "+state.selected.text+" — registre para virar a página";
+        if(state.advancing||b.classList.contains("wrong"))return;
+        var opt=p.options[parseInt(b.dataset.i,10)];
+        state.selected=opt;
+        var fb=$("feedback");
+        if(opt.correct){
+          state.advancing=true;
+          app.querySelectorAll(".opt").forEach(function(x){x.classList.remove("sel");});
+          b.classList.add("sel","correct");
+          fb.className="feedback ok";fb.textContent="Isso, acertou!";
+          if(p.phase!=="ensino"&&!state.pageRecord){
+            state.pageRecord={phase:p.phase,phaseLabel:p.phaseLabel||null,label:p.label,
+              result:"acerto",selected:opt.text,selectedCorrect:true};
+            state.records.push(state.pageRecord);
+          }
+          $("reghint").textContent="Apontou a certa: "+opt.text+" — virando a página"+
+            (p.phase==="ensino"?"":(state.pageRecord&&state.pageRecord.result==="erro"
+              ?" (registro mantido da 1ª resposta: erro; dá para mudar aqui)":" (registro: acerto)"));
+          state.feedbackTimer=setTimeout(function(){state.feedbackTimer=null;advance();},750);
+        }else{
+          b.classList.add("wrong","shake");
+          b.setAttribute("aria-label",b.getAttribute("aria-label")+" — não é essa, tenta de novo");
+          fb.className="feedback err";fb.textContent="Não é essa. Tenta de novo.";
+          if(p.phase!=="ensino"&&!state.pageRecord){
+            state.pageRecord={phase:p.phase,phaseLabel:p.phaseLabel||null,label:p.label,
+              result:"erro",selected:opt.text,selectedCorrect:false};
+            state.records.push(state.pageRecord);
+          }
+          $("reghint").textContent="Apontou: "+opt.text+" — não é essa."+
+            (p.phase==="ensino"?" Tenta de novo."
+              :" Registro da 1ª resposta: erro. Deixe tentar de novo ou mude o registro aqui (ex.: Com ajuda).");
+        }
       };
     });
   }
@@ -2055,16 +2112,35 @@ function renderPage(){
   if(p.phase==="ensino"){
     $("next").onclick=advance;
     $("nextVisible").onclick=advance;
-    var prev=$("prev");if(prev)prev.onclick=function(){state.idx--;renderPage();};
-    var prevV=$("prevVisible");if(prevV)prevV.onclick=function(){state.idx--;renderPage();};
+    var goPrev=function(){cancelFeedback();state.idx--;renderPage();};
+    var prev=$("prev");if(prev)prev.onclick=goPrev;
+    var prevV=$("prevVisible");if(prevV)prevV.onclick=goPrev;
   }else{
     app.querySelectorAll(".regbtns button[data-r]").forEach(function(b){
       b.onclick=function(){
+        cancelFeedback();
         var selText=state.selected?state.selected.text:null;
         if(p.kind==="tangram"&&state.tang)
           selText="montou "+state.tang.placedCount+" de "+state.tang.spec.n+" peças";
-        state.records.push({phase:p.phase,phaseLabel:p.phaseLabel||null,label:p.label,
-          result:b.dataset.r,selected:selText});
+        if(state.pageRecord){
+          /* já houve toque: muda o registro desta página, sem duplicar */
+          state.pageRecord.result=b.dataset.r;
+          if(state.selected&&b.dataset.r==="acerto"&&state.selected.correct){
+            state.pageRecord.selected=state.selected.text;
+            state.pageRecord.selectedCorrect=true;
+          }else if(state.selected&&b.dataset.r==="erro"&&!state.selected.correct){
+            state.pageRecord.selected=state.selected.text;
+            state.pageRecord.selectedCorrect=false;
+          }else if((b.dataset.r==="acerto"&&state.pageRecord.selectedCorrect===false)||
+                   (b.dataset.r==="erro"&&state.pageRecord.selectedCorrect===true)){
+            state.pageRecord.selected=null;state.pageRecord.selectedCorrect=null;
+          }
+        }else{
+          state.pageRecord={phase:p.phase,phaseLabel:p.phaseLabel||null,label:p.label,
+            result:b.dataset.r,selected:selText,
+            selectedCorrect:state.selected?!!state.selected.correct:null};
+          state.records.push(state.pageRecord);
+        }
         advance();
       };
     });
@@ -2072,12 +2148,14 @@ function renderPage(){
   if(state.expanded)savedScrollY=0;else window.scrollTo(0,0);
 }
 function advance(){
+  if(state.feedbackTimer){clearTimeout(state.feedbackTimer);state.feedbackTimer=null;}
+  state.advancing=false;
   if(state.idx<state.pages.length-1){state.idx++;renderPage();}
   else renderSummary();
 }
 
 function renderSummary(){
-  exitExpanded();
+  cancelFeedback();exitExpanded();
   state.view="summary";
   var prog=state.prog;
   function count(phase,result){
@@ -2122,6 +2200,7 @@ function renderSummary(){
 }
 
 function openFinal(prog){
+  cancelFeedback();
   state.view="final";state.prog=prog;
   app.innerHTML=
     navHTML(true)+
@@ -2140,26 +2219,51 @@ function openFinal(prog){
 
 /* Abertura direta por link de conjunto, para cadastrar no app:
    ?treino=1A&conjunto=1 … ?treino=1A&conjunto=5 e conjunto=6
-   (avisar o coordenador). Também aceita #1A/1 … #1A/6.
-   Abre já no primeiro estímulo do conjunto, sem capa e sem menu;
-   Ampliar e o ícone do aplicador continuam na tela. */
-(function(){
+   (avisar o coordenador). Também aceita #1A/1 … #1A/6 (e as
+   variantes #1A-1, #treino=1A&conjunto=1, ?1A/1). Com parâmetro,
+   abre já no primeiro estímulo do conjunto, sem capa e sem menu;
+   Ampliar e o ícone do aplicador continuam na tela.
+   Sem parâmetro nenhum — é o que acontece quando o app/link corta
+   o final do endereço — abre direto na tela do conjunto 1 do 1A
+   (Figura a figura), com Voltar ao menu e Conjuntos na tela, em
+   vez de cair no índice. Para abrir no índice, use #menu. */
+function routeFromURL(){
+  var raw=(location.search||"").replace(/^\?/,"");
+  var hash=(location.hash||"").replace(/^#/,"");
+  if(raw==="menu"||hash==="menu")return {menu:true};
   var q=new URLSearchParams(location.search);
   var code=q.get("treino"),conj=parseInt(q.get("conjunto")||"",10);
-  if(!code){
-    var h=location.hash.replace(/^#/,"").match(/^([0-9]+[A-Za-z])[/\-]([1-6])$/);
-    if(h){code=h[1];conj=parseInt(h[2],10);}
+  if(!code&&hash.indexOf("=")>=0){
+    var hq=new URLSearchParams(hash);
+    code=hq.get("treino");conj=parseInt(hq.get("conjunto")||"",10);
   }
-  var prog=code?progByCode(code.toUpperCase()):null;
-  if(prog&&conj>=1&&conj<=6){
+  if(!code){
+    var m=(hash||raw).match(/^([0-9]+[A-Za-z])[/\-_]([1-6])$/);
+    if(m){code=m[1];conj=parseInt(m[2],10);}
+  }
+  return {code:code,conj:conj};
+}
+function openFromURL(){
+  var r=routeFromURL();
+  if(r.menu){state.direct=false;renderIndex();return;}
+  var prog=r.code?progByCode(String(r.code).toUpperCase()):null;
+  if(prog&&r.conj>=1&&r.conj<=6){
     state.direct=true;
     document.title="PEAK "+prog.code+" — "+
-      (conj===6?"Avisar o coordenador":"Conjunto "+conj);
-    if(conj===6)openFinal(prog);else startSet(prog,conj-1);
+      (r.conj===6?"Avisar o coordenador":"Conjunto "+r.conj);
+    if(r.conj===6)openFinal(prog);else startSet(prog,r.conj-1);
   }
-  else if(prog)openProgram(prog);
-  else renderIndex();
-})();
+  else if(prog){state.direct=false;openProgram(prog);}
+  else{
+    /* link do conjunto 1 sem parâmetro: direto na tela do estímulo */
+    state.direct=false;
+    document.title="PEAK 1A — Conjunto 1";
+    startSet(progByCode("1A"),0);
+  }
+}
+openFromURL();
+/* se o final do link (#1A/2, #menu…) chegar depois da abertura */
+window.addEventListener("hashchange",openFromURL);
 </script>
 </body>
 </html>
