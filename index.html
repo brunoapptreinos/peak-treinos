@@ -85,7 +85,6 @@ button{font:inherit;cursor:pointer;min-height:44px}
 .setrow h3{margin:0 0 3px;font-size:16px}
 .setrow p{margin:0;color:var(--mut);font-size:13.5px;line-height:1.5}
 .setrow .go{flex:0 0 auto;font-weight:800;font-size:15px}
-.finalrow .num{border-style:dashed}
 .wide{width:100%;margin-top:14px;padding:15px;border-radius:6px;font-weight:700;font-size:15.5px;
   background:var(--paper);color:var(--ink);border:1.5px solid var(--ink)}
 
@@ -250,7 +249,7 @@ body.expanded .pairbox{width:min(100%,680px)}
 body.expanded .listen{align-self:center;padding:20px 56px;font-size:22px}
 body.expanded .clearbtn{align-self:center}
 body.expanded canvas{height:46dvh}
-body.expanded .coordbtn{padding:64px 18px;font-size:clamp(28px,7vw,46px)}
+body.expanded .fimbox{padding:64px 18px;font-size:clamp(28px,7vw,46px)}
 body.expanded .tg-model{top:0}
 body.expanded .tg-model svg{width:min(78vw,32dvh,330px)}
 body.expanded .tg-board svg{width:min(100%,66dvh,660px)!important}
@@ -281,7 +280,7 @@ table.res td.n,table.res th.n{text-align:center;font-weight:750;width:64px}
 .summarybtns button{border-radius:6px;padding:15px;font-weight:750;font-size:15.5px;
   background:var(--paper);border:1.5px solid var(--ink);color:var(--ink)}
 .summarybtns button.main{background:var(--ink);color:#fff}
-.coordbtn{width:100%;background:var(--paper);border:2.5px solid var(--ink);border-radius:6px;
+.fimbox{width:100%;text-align:center;background:var(--paper);border:2.5px solid var(--ink);border-radius:6px;
   padding:44px 18px;font-size:clamp(22px,5.5vw,30px);font-weight:800;color:var(--ink);line-height:1.3}
 .toast{position:fixed;left:50%;transform:translateX(-50%);
   bottom:calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
@@ -1517,17 +1516,12 @@ function openProgram(prog){
       '<p class="mat"><b>Material:</b> '+esc(materialOf(prog))+
       "<br><b>Como aplicar:</b> "+esc(howOf(prog))+"</p>"+
     "</div>"+
-    '<div class="sets">'+sets+
-      '<button class="setrow finalrow" id="final"><span class="num">★</span>'+
-      '<span class="info"><h3>Conjunto final</h3><p>Clique para avisar o coordenador</p></span>'+
-      '<span class="go">Abrir →</span></button>'+
-    "</div>"+
+    '<div class="sets">'+sets+"</div>"+
     '<button class="wide" id="copy">Copiar cadastro (conjuntos e estímulos)</button>'+
     '<button class="wide" id="dl2">Baixar tudo em HTML (arquivo único)</button>';
   bindNav(prog);
   app.querySelectorAll(".setrow[data-set]").forEach(function(b){
     b.onclick=function(){openCover(prog,parseInt(b.dataset.set,10));};});
-  $("final").onclick=function(){openFinal(prog);};
   $("copy").onclick=function(){copyCadastro(prog);};
   $("dl2").onclick=downloadHTML;
   window.scrollTo(0,0);
@@ -2168,15 +2162,15 @@ function renderSummary(){
       (r.selected?' <span style="color:var(--mut)">(apontou: '+esc(r.selected)+")</span>":"")+
       '</td><td class="'+cls+'">'+txt+"</td></tr>";
   }).join("");
-  var nextBtn = state.direct
-    ? '<button class="main" id="nextset">Conjunto final: avisar o coordenador →</button>'
-    : state.set<4
+  /* avisar o coordenador e so no botao azul do app (WhatsApp), ao final de
+     todos os conjuntos; dentro do treino fica Terminou + Repetir */
+  var nextBtn = (!state.direct&&state.set<4)
     ? '<button class="main" id="nextset">Próximo conjunto ('+(state.set+2)+") →</button>"
-    : '<button class="main" id="nextset">Conjunto final: avisar o coordenador →</button>';
+    : '';
   app.innerHTML=
     navHTML(true)+
-    '<div class="cover"><h2>Registro do aplicador</h2>'+
-    '<p class="sub">Conjunto '+(state.set+1)+" de COR "+prog.code+" — "+esc(prog.name)+
+    '<div class="cover"><h2>Terminou! 🎉</h2>'+
+    '<p class="sub">Registro do aplicador — Conjunto '+(state.set+1)+" de COR "+prog.code+" — "+esc(prog.name)+
     ". Esta página é só do aplicador.</p>"+
     '<table class="res"><tr><th>Fase</th><th class="n">Acertos</th><th class="n">Erros</th><th class="n">Com ajuda</th></tr>'+
     "<tr><td>"+(prog.code==="7G"?"Teste nome falado → fazer (sem modelo)":"Teste invertido (sem dica)")+"</td><td class=\"n\">"+count("teste","acerto")+'/5</td><td class="n">'+
@@ -2190,8 +2184,7 @@ function renderSummary(){
     (state.direct?"":'<button id="toprog">Voltar aos conjuntos</button>'+
     '<button id="toindex">Índice do caderno</button>')+"</div></div>";
   bindNav(prog);
-  $("nextset").onclick=function(){
-    if(!state.direct&&state.set<4)openCover(prog,state.set+1);else openFinal(prog);};
+  var ns=$("nextset");if(ns)ns.onclick=function(){openCover(prog,state.set+1);};
   $("again").onclick=function(){
     if(state.direct)startSet(prog,state.set);else openCover(prog,state.set);};
   var tp=$("toprog");if(tp)tp.onclick=function(){openProgram(prog);};
@@ -2206,20 +2199,16 @@ function openFinal(prog){
     navHTML(true)+
     '<div class="stage">'+stageBarHTML(false)+
     '<div class="sheet">'+
-      '<div class="modelzone"><button class="coordbtn" id="coord">Clique para avisar o coordenador</button></div>'+
+      '<div class="modelzone"><div class="fimbox">🎉 Terminou!</div></div>'+
       '<div class="pagefoot"><span>COR '+prog.code+" · "+esc(prog.name)+"</span><span>conjunto final</span></div></div></div>";
   bindNav(prog);
   bindStage(prog,false);
-  $("coord").onclick=function(){
-    $("coord").textContent="Terminou. Avise o coordenador.";
-    $("coord").disabled=true;
-  };
   if(state.expanded)savedScrollY=0;else window.scrollTo(0,0);
 }
 
 /* Abertura direta por link de conjunto, para cadastrar no app:
    ?treino=1A&conjunto=1 … ?treino=1A&conjunto=5 e conjunto=6
-   (avisar o coordenador). Também aceita #1A/1 … #1A/6 (e as
+   (tela Terminou). Também aceita #1A/1 … #1A/6 (e as
    variantes #1A-1, #treino=1A&conjunto=1, ?1A/1). Com parâmetro,
    abre já no primeiro estímulo do conjunto, sem capa e sem menu;
    Ampliar e o ícone do aplicador continuam na tela.
@@ -2250,7 +2239,7 @@ function openFromURL(){
   if(prog&&r.conj>=1&&r.conj<=6){
     state.direct=true;
     document.title="PEAK "+prog.code+" — "+
-      (r.conj===6?"Avisar o coordenador":"Conjunto "+r.conj);
+      (r.conj===6?"Terminou":"Conjunto "+r.conj);
     if(r.conj===6)openFinal(prog);else startSet(prog,r.conj-1);
   }
   else if(prog){state.direct=false;openProgram(prog);}
