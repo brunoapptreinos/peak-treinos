@@ -1370,9 +1370,9 @@ function bindNav(prog){
 /* ---------- ampliar (tela toda) + ícone do aplicador ----------
    Ampliar mostra só o estímulo: a folha vira camada fixa cobrindo a
    tela inteira e ficam dois ícones discretos no canto (reduzir e
-   aplicador). NÃO usa a tela cheia do aparelho (requestFullscreen):
-   dentro do app ela apaga tudo e deixa a tela em branco — foi o erro
-   relatado. A camada fixa pega a tela toda do mesmo jeito, esteja a
+   aplicador). Também pede a tela cheia do aparelho
+   (requestFullscreen) para sair as barras do navegador/app; se o
+   aparelho recusar, a camada fixa continua pegando a tela toda, esteja a
    página rolada onde estiver. O estado fica no <body>, então virar a
    página não sai do ampliado. */
 var ICON_EXPAND='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '+
@@ -1402,6 +1402,7 @@ function refreshExpandBtn(){
   b.setAttribute("aria-label",state.expanded?"Sair da tela toda":"Ampliar para a tela toda");
 }
 var savedScrollY=0;
+var nativeFs=false;
 function enterExpanded(){
   if(state.expanded)return;
   savedScrollY=window.scrollY||window.pageYOffset||0;
@@ -1410,6 +1411,11 @@ function enterExpanded(){
   refreshExpandBtn();
   var sheet=document.querySelector(".sheet");
   if(sheet)sheet.scrollTop=0;
+  try{
+    var req=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+    if(req&&req.catch)req.catch(function(){nativeFs=false;});
+    nativeFs=true;
+  }catch(e){nativeFs=false;}
 }
 function exitExpanded(){
   if(!state.expanded)return;
@@ -1417,7 +1423,15 @@ function exitExpanded(){
   document.body.classList.remove("expanded");
   refreshExpandBtn();
   window.scrollTo(0,savedScrollY);
+  if(document.fullscreenElement&&document.exitFullscreen){
+    var ex=document.exitFullscreen();
+    if(ex&&ex.catch)ex.catch(function(){});
+  }
+  nativeFs=false;
 }
+document.addEventListener("fullscreenchange",function(){
+  if(!document.fullscreenElement&&nativeFs){nativeFs=false;exitExpanded();}
+});
 function toggleExpanded(){
   if(state.expanded)exitExpanded();else enterExpanded();
 }
