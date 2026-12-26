@@ -326,6 +326,32 @@ function shuffled(arr,seed){var a=arr.slice(),r=seedRand(seed);
    precisa ser a mesma no modelo e nas peças. */
 function randShuffle(arr){var a=arr.slice();
   for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+/* Randomização (Bruno 2026-12-26): permutação nova a cada abertura, nunca
+   igual à ordem do cadastro nem à abertura anterior neste aparelho
+   (localStorage), primeiro estímulo diferente do da abertura anterior.
+   Em prévia (menu) não lê nem grava, para não gastar o sorteio. */
+var _ultimaRandPeak={};
+function _lerRandPeak(k){try{return localStorage.getItem('peak-rand:'+k);}
+  catch(e){return _ultimaRandPeak[k]||null;}}
+function _gravarRandPeak(k,v){_ultimaRandPeak[k]=v;
+  try{localStorage.setItem('peak-rand:'+k,v);}catch(e){}}
+function randPerm(n,chave,preview,evitar){
+  var ident=[],i;for(i=0;i<n;i++)ident.push(i);
+  if(n<2)return ident;
+  if(n===2&&!preview){var p2=_lerRandPeak(chave)==='1,0'?[0,1]:[1,0];
+    _gravarRandPeak(chave,p2.join(','));return p2;}
+  var ultima=preview?null:_lerRandPeak(chave);
+  var ultimoPrimeiro=ultima?parseInt(ultima.split(',')[0],10):-1;
+  var p=randShuffle(ident);
+  for(var k=0;k<200;k++){
+    var sig=p.join(',');
+    if(sig!==ident.join(',')&&sig!==ultima&&sig!==evitar&&
+       (n<3||p[0]!==ultimoPrimeiro))break;
+    p=randShuffle(p);
+  }
+  if(!preview)_gravarRandPeak(chave,p.join(','));
+  return p;
+}
 function progByCode(code){for(var i=0;i<DATA.length;i++)if(DATA[i].code===code)return DATA[i];return null;}
 function setItems(prog,set){return prog.items.slice(set*5,set*5+5);}
 function stimLabel(prog,item,globalIdx){
@@ -469,7 +495,7 @@ function howOf(prog){
 }
 function orderOf(prog){
   /* ordem real das páginas, lida das próprias páginas do conjunto 1 */
-  var pages=buildPages(prog,0),seen=[],counts={};
+  var pages=buildPages(prog,0,true),seen=[],counts={};
   pages.forEach(function(p){
     var k=p.phaseLabel||phaseName(p);
     if(!counts[k]){counts[k]=0;seen.push(k);}
@@ -514,7 +540,7 @@ function modelHTML(text){
    Cada conjunto tem 5 estímulos. Ensino ensina as relações da planilha
    (A→B e, nas cadeias, B→C), teste repete a última relação ensinada
    sem dica e derivado é a relação não ensinada (Y→Z). */
-function buildPages(prog,set){
+function buildPages(prog,set,preview){
   var items=setItems(prog,set), pages=[];
   var base=prog.code+"-"+set;
   function others(i){ /* dois outros estímulos do conjunto, para as opções */
@@ -1317,7 +1343,27 @@ function buildPages(prog,set){
      derivado. Dentro de cada bloco, a ordem dos 5 estímulos é sorteada
      a cada abertura, para não decorar a sequência. */
   var order={ensino:0,teste:1,derivado:2};
-  pages.forEach(function(p){p.rnd=Math.random();});
+  /* dentro de cada bloco (fase+relação), os 5 estímulos entram em ordem
+     sorteada nova a cada abertura — nunca a ordem do cadastro, nunca a
+     da abertura anterior, primeiro diferente, e teste/derivado nunca na
+     mesma sequência do ensino da mesma relação */
+  var grupos={},chavesGrupo=[];
+  pages.forEach(function(p){
+    var k=p.phase+'|'+p.rel;
+    if(!grupos[k]){grupos[k]=[];chavesGrupo.push(k);}
+    grupos[k].push(p);
+  });
+  var permEnsino={};
+  chavesGrupo.sort(function(a,b){
+    var pa=a.split('|'),pb=b.split('|');
+    return order[pa[0]]-order[pb[0]]||pa[1]-pb[1];});
+  chavesGrupo.forEach(function(k){
+    var g=grupos[k],phase=g[0].phase,rel=g[0].rel;
+    var evitar=phase!=='ensino'?permEnsino[rel]:null;
+    var perm=randPerm(g.length,prog.code+'/'+(set+1)+'/'+phase+'/'+rel,preview,evitar);
+    if(phase==='ensino')permEnsino[rel]=perm.join(',');
+    perm.forEach(function(origIdx,posicao){g[origIdx].rnd=posicao;});
+  });
   pages.sort(function(a,b){
     return order[a.phase]-order[b.phase]||a.rel-b.rel||a.rnd-b.rnd;});
   /* Posição da resposta certa sorteada e balanceada entre as páginas de
@@ -1325,7 +1371,7 @@ function buildPages(prog,set){
      repete a posição da página anterior nem a última posição do mesmo
      estímulo (ensino → teste → derivado). Assim não dá para responder
      pelo local. Com 2 opções o sorteio é livre, sem alternância fixa. */
-  var posCount={},lastPos=-1,posByStim={};
+  var posCount={},lastPos=-1,posByStim={},corrida=0;
   pages.forEach(function(p){
     if(p.kind!=="choice"||!p.options||p.options.length<2)return;
     var n=p.options.length,cands=[],k;
@@ -1336,16 +1382,37 @@ function buildPages(prog,set){
       var semMesmo=cands.filter(function(x){return x!==posByStim[p.label];});
       if(semMesmo.length)cands=semMesmo;
     }
-    if(n>=3){
-      var min=Math.min.apply(null,cands.map(function(x){return posCount[x]||0;}));
-      cands=cands.filter(function(x){return (posCount[x]||0)===min;});
+    if(n===2&&corrida>=2){
+      /* 2 opções: sorteio livre, mas sem 3 iguais seguidas (nem
+         alternância fixa, que também vira padrão) */
+      var semCorrida=cands.filter(function(x){return x!==lastPos;});
+      if(semCorrida.length)cands=semCorrida;
     }
+    var min=Math.min.apply(null,cands.map(function(x){return posCount[x]||0;}));
+    cands=cands.filter(function(x){return (posCount[x]||0)===min;});
     var target=cands[Math.floor(Math.random()*cands.length)],ci=-1;
     for(k=0;k<n;k++)if(p.options[k].correct){ci=k;break;}
     if(ci>=0&&ci!==target){
       var tmp=p.options[ci];p.options[ci]=p.options[target];p.options[target]=tmp;
     }
+    /* arranjo completo das opções diferente do da abertura anterior
+       deste estímulo/fase: troca dois distratores se repetir */
+    if(!preview&&n>=3){
+      var chaveOps=prog.code+'/'+(set+1)+'/ops/'+p.phase+'/'+p.rel+'/'+p.label;
+      var sig=p.options.map(function(o){return o.text;}).join('|');
+      if(sig===_lerRandPeak(chaveOps)){
+        var dIdx=[];
+        for(k=0;k<n;k++)if(!p.options[k].correct)dIdx.push(k);
+        if(dIdx.length>=2){
+          var t2=p.options[dIdx[0]];
+          p.options[dIdx[0]]=p.options[dIdx[1]];p.options[dIdx[1]]=t2;
+          sig=p.options.map(function(o){return o.text;}).join('|');
+        }
+      }
+      _gravarRandPeak(chaveOps,sig);
+    }
     posCount[target]=(posCount[target]||0)+1;
+    corrida=target===lastPos?corrida+1:1;
     lastPos=target;posByStim[p.label]=target;
   });
   return pages;
@@ -1751,7 +1818,7 @@ function tangHTML(p){
   var rows=Math.ceil(fig.length/4),H=272+rows*62;
   /* peças sorteadas na bandeja e giradas a cada apresentação:
      nenhuma peça fica sempre no mesmo lugar */
-  var order=randShuffle(fig.map(function(_,i){return i;}));
+  var order=randPerm(fig.length,'tangram/'+p.g+'/'+p.phase,false,null);
   var slotOf={};order.forEach(function(pieceIdx,slot){slotOf[pieceIdx]=slot;});
   var pieces=fig.map(function(f,i){
     var slot=slotOf[i];
